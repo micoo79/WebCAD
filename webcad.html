@@ -18337,6 +18337,8 @@ applyFeatures();
             dobbanas_ido:1410, dobbanas_erosseg:30, dobbanas2_erosseg:12, visszaalakulas_ido:200 };
   const wrapEl=$("wcSplashWrap"), sp=$("wcSplash");
   if(!wrapEl) return;
+  const SPLASH_ENABLED = false;   // ideiglenesen kikapcsolva - később visszateendő (true)
+  if(!SPLASH_ENABLED){ wrapEl.remove(); return; }
   const CX=452, CY=158, RADII=[118,76,15];
   const CIRC=[0,-1, 1.333,-1, 1.333,1, 0,1, -1.333,1, -1.333,-1, 0,-1];
   const ringPath=(nums,r)=>{
