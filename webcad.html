@@ -7145,7 +7145,7 @@ const SHARE_ICE_CONFIG = { iceServers: [
   { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
   { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
 ]};
-let shareState = { peer:null, stream:null, calls:[] };
+let shareState = { peer:null, stream:null, calls:[], renderTimer:null };
 /* Részletes ICE-diagnosztika a konzolba (F12) – melyik jelölt-típus (host/srflx/relay)
    jön létre, és hol akad el a kapcsolat (checking/connected/failed). */
 function shareWireDiag(call, label){
@@ -7177,6 +7177,12 @@ function startShare(){
   }
   if(shareState.peer) return;
   shareState.stream = cv.captureStream(12);
+  /* FONTOS: a captureStream() ebben a Chrome-verzióban csak akkor ad új képkockát, ha a
+     canvas ténylegesen újrarajzolódik - a WebCad render()-je viszont csak konkrét
+     interakciókra fut le, nem folyamatosan. Megosztás nélkül emiatt a néző soha nem kap
+     képet (0 framesEncoded), ha a host épp nem csinál semmit. Ezért amíg a megosztás
+     aktív, kényszerítve, alacsony sebességgel újrarajzolunk. */
+  shareState.renderTimer = setInterval(()=>{ try{ render(); }catch(_){ } }, 1000/12);
   const peer = new Peer(undefined, { config: SHARE_ICE_CONFIG });
   shareState.peer = peer;
   peer.on("open", id=>{
@@ -7211,6 +7217,7 @@ function startShare(){
   peer.on("close", ()=>{
     if(shareState.peer!==peer) return;   // stopShare() már leállította, ez a lekésett close
     shareState.peer=null; shareState.calls=[];
+    if(shareState.renderTimer){ clearInterval(shareState.renderTimer); shareState.renderTimer=null; }
     $("shareStartWrap").style.display = "";
     $("shareActiveWrap").style.display = "none";
     uiAlert("A megosztás megszakadt (a közvetítő-kapcsolat véglegesen lezárult). " +
@@ -7232,6 +7239,7 @@ function shareFriendlyError(err){
 function stopShare(){
   shareState.calls.forEach(c=>{ try{ c.close(); }catch(_){ } });
   shareState.calls = [];
+  if(shareState.renderTimer){ clearInterval(shareState.renderTimer); shareState.renderTimer=null; }
   if(shareState.peer){ try{ shareState.peer.destroy(); }catch(_){ } shareState.peer=null; }
   if(shareState.stream){ shareState.stream.getTracks().forEach(t=>t.stop()); shareState.stream=null; }
   $("shareStartWrap").style.display = "";
