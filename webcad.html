@@ -7186,12 +7186,19 @@ function startShare(){
     $("shareActiveWrap").style.display = "";
     shareUpdateViewerCount();
   });
-  peer.on("call", call=>{
-    call.answer(shareState.stream);
-    shareState.calls.push(call);
-    shareUpdateViewerCount();
-    call.on("close", ()=>{ shareState.calls=shareState.calls.filter(c=>c!==call); shareUpdateViewerCount(); });
-    shareWireDiag(call, "Host");
+  peer.on("connection", conn=>{
+    /* A néző csak jelentkezik (adatkapcsolat) - a HOST hívja vissza a saját
+       videójával, mert az ajánlatot (SDP offer) annak kell adnia, aki ténylegesen
+       küld médiát; a válaszban (answer) utólag nem lehet új média-sávot felvenni. */
+    conn.on("open", ()=>{
+      const call = peer.call(conn.peer, shareState.stream);
+      shareState.calls.push(call);
+      shareUpdateViewerCount();
+      shareWireDiag(call, "Host");
+      const drop = ()=>{ shareState.calls=shareState.calls.filter(c=>c!==call); shareUpdateViewerCount(); };
+      call.on("close", drop);
+      conn.on("close", drop);
+    });
   });
   peer.on("error", err=>{
     console.log("Megosztás hiba:", err);
@@ -7247,17 +7254,22 @@ $("shareCopyBtn").onclick = ()=> copyText($("shareLinkInput").value, $("shareCop
     return;
   }
   const peer = new Peer(undefined, { config: SHARE_ICE_CONFIG });
+  let gotStream = false;
+  const stallTimer = setTimeout(()=>{
+    if(!gotStream && msg) msg.textContent =
+      "A kapcsolat létrejött, de a kép nem érkezik meg (valószínűleg tűzfal/NAT akadályozza " +
+      "a közvetlen hálózati utat). Nyomj F12-t, nézd meg a Console fület, és másold ide a " +
+      "\"Néző — ICE állapot\" / \"Néző — jelölt\" sorokat.";
+  }, 12000);
   peer.on("open", ()=>{
-    const call = peer.call(watchId, new MediaStream());
-    if(!call){ if(msg) msg.textContent = "Nem sikerült csatlakozni a megosztáshoz."; return; }
+    /* Csak jelentkezünk (adatkapcsolat) - a tényleges hívást a HOST indítja
+       a saját videójával, az fog beérkezni a lenti peer.on("call")-ba. */
+    const conn = peer.connect(watchId, { reliable:true });
+    conn.on("error", e=>{ if(msg) msg.textContent = "Nem sikerült csatlakozni a megosztáshoz."; console.log("Néző connect-hiba:", e); });
+  });
+  peer.on("call", call=>{
     shareWireDiag(call, "Néző");
-    let gotStream = false;
-    const stallTimer = setTimeout(()=>{
-      if(!gotStream && msg) msg.textContent =
-        "A kapcsolat létrejött, de a kép nem érkezik meg (valószínűleg tűzfal/NAT akadályozza " +
-        "a közvetlen hálózati utat). Nyomj F12-t, nézd meg a Console fület, és másold ide a " +
-        "\"Néző — ICE állapot\" / \"Néző — jelölt\" sorokat.";
-    }, 12000);
+    call.answer();   // nincs saját stream-ünk, csak fogadunk
     call.on("stream", remoteStream=>{
       gotStream = true;
       clearTimeout(stallTimer);
@@ -7270,6 +7282,7 @@ $("shareCopyBtn").onclick = ()=> copyText($("shareLinkInput").value, $("shareCop
     call.on("error", e=>{ clearTimeout(stallTimer); if(msg) msg.textContent = "Hiba a kapcsolatban."; console.log("Néző hívás-hiba:", e); });
   });
   peer.on("error", err=>{
+    clearTimeout(stallTimer);
     if(msg) msg.textContent = "Nem található ez a megosztás (a link lejárt, vagy a megosztó befejezte).";
     console.log("Néző hiba:", err);
   });
