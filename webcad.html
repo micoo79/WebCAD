@@ -7134,7 +7134,17 @@ function fallbackCopy(t,done){
 
 /* ---------------- Megosztás (élő, csak-nézhető nézet PeerJS/WebRTC-n) ----------------
    A rajzterület (#cv canvas) videó-stream-je megy ki egy ingyenes, nyilvános PeerJS
-   közvetítőn (signaling) keresztül; a néző csak lát, nem szerkeszthet. */
+   közvetítőn (signaling) keresztül; a néző csak lát, nem szerkeszthet.
+   ICE: a sima STUN sok háztartási routernél (szigorú/szimmetrikus NAT) nem elég a
+   közvetlen P2P kapcsolathoz – ilyenkor a jelzés (signaling) lezajlik, a host látja
+   a csatlakozó nézőt, de a médiafolyam sosem indul el. Ezért egy ingyenes, nyilvános
+   TURN-relét (OpenRelay) is megadunk mindkét oldalon tartalék útnak. */
+const SHARE_ICE_CONFIG = { iceServers: [
+  { urls: "stun:stun.l.google.com:19302" },
+  { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
+]};
 let shareState = { peer:null, stream:null, calls:[] };
 function shareSetStatus(msg){ const el=$("shareStatus"); if(el) el.textContent=msg||""; }
 function shareUpdateViewerCount(){
@@ -7148,7 +7158,7 @@ function startShare(){
   }
   if(shareState.peer) return;
   shareState.stream = cv.captureStream(12);
-  const peer = new Peer();
+  const peer = new Peer(undefined, { config: SHARE_ICE_CONFIG });
   shareState.peer = peer;
   peer.on("open", id=>{
     const url = location.origin + location.pathname + "?watch=" + id;
@@ -7162,6 +7172,11 @@ function startShare(){
     shareState.calls.push(call);
     shareUpdateViewerCount();
     call.on("close", ()=>{ shareState.calls=shareState.calls.filter(c=>c!==call); shareUpdateViewerCount(); });
+    setTimeout(()=>{
+      const pc = call.peerConnection;
+      if(pc) pc.addEventListener("iceconnectionstatechange",
+        ()=> console.log("Megosztás ICE állapot:", pc.iceConnectionState));
+    }, 300);
   });
   peer.on("error", err=>{
     console.log("Megosztás hiba:", err);
@@ -7204,18 +7219,26 @@ $("shareCopyBtn").onclick = ()=> copyText($("shareLinkInput").value, $("shareCop
     if(msg) msg.textContent = "Nem sikerült betölteni a megosztás könyvtárat (internetkapcsolat szükséges).";
     return;
   }
-  const peer = new Peer();
+  const peer = new Peer(undefined, { config: SHARE_ICE_CONFIG });
   peer.on("open", ()=>{
     const call = peer.call(watchId, new MediaStream());
     if(!call){ if(msg) msg.textContent = "Nem sikerült csatlakozni a megosztáshoz."; return; }
+    let gotStream = false;
+    const stallTimer = setTimeout(()=>{
+      if(!gotStream && msg) msg.textContent =
+        "A kapcsolat létrejött, de a kép nem érkezik meg (valószínűleg tűzfal/NAT " +
+        "akadályozza a közvetlen hálózati utat). Próbáld másik hálózaton, vagy frissítsd a lapot.";
+    }, 12000);
     call.on("stream", remoteStream=>{
+      gotStream = true;
+      clearTimeout(stallTimer);
       const v = $("shareViewerVideo");
       v.srcObject = remoteStream;
       v.play().catch(()=>{});
       if(msg) msg.textContent = "";
     });
-    call.on("close", ()=>{ if(msg) msg.textContent = "A megosztás véget ért."; });
-    call.on("error", ()=>{ if(msg) msg.textContent = "Hiba a kapcsolatban."; });
+    call.on("close", ()=>{ clearTimeout(stallTimer); if(msg) msg.textContent = "A megosztás véget ért."; });
+    call.on("error", e=>{ clearTimeout(stallTimer); if(msg) msg.textContent = "Hiba a kapcsolatban."; console.log("Néző hívás-hiba:", e); });
   });
   peer.on("error", err=>{
     if(msg) msg.textContent = "Nem található ez a megosztás (a link lejárt, vagy a megosztó befejezte).";
