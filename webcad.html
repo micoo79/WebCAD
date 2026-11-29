@@ -7146,6 +7146,25 @@ const SHARE_ICE_CONFIG = { iceServers: [
   { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" },
 ]};
 let shareState = { peer:null, stream:null, calls:[] };
+/* Részletes ICE-diagnosztika a konzolba (F12) – melyik jelölt-típus (host/srflx/relay)
+   jön létre, és hol akad el a kapcsolat (checking/connected/failed). */
+function shareWireDiag(call, label){
+  setTimeout(()=>{
+    const pc = call && call.peerConnection;
+    if(!pc){ console.log(label+": nincs peerConnection (300ms után sem)."); return; }
+    console.log(label+": kezdeti ICE állapot =", pc.iceConnectionState);
+    pc.addEventListener("iceconnectionstatechange", ()=>
+      console.log(label+" — ICE állapot:", pc.iceConnectionState));
+    pc.addEventListener("connectionstatechange", ()=>
+      console.log(label+" — kapcsolat állapot:", pc.connectionState));
+    pc.addEventListener("icegatheringstatechange", ()=>
+      console.log(label+" — jelölt-gyűjtés állapota:", pc.iceGatheringState));
+    pc.addEventListener("icecandidate", ev=>{
+      if(ev.candidate) console.log(label+" — jelölt:", ev.candidate.type, ev.candidate.protocol, ev.candidate.address);
+      else console.log(label+" — jelölt-gyűjtés kész (null candidate).");
+    });
+  }, 300);
+}
 function shareSetStatus(msg){ const el=$("shareStatus"); if(el) el.textContent=msg||""; }
 function shareUpdateViewerCount(){
   const n = shareState.calls.length;
@@ -7172,11 +7191,7 @@ function startShare(){
     shareState.calls.push(call);
     shareUpdateViewerCount();
     call.on("close", ()=>{ shareState.calls=shareState.calls.filter(c=>c!==call); shareUpdateViewerCount(); });
-    setTimeout(()=>{
-      const pc = call.peerConnection;
-      if(pc) pc.addEventListener("iceconnectionstatechange",
-        ()=> console.log("Megosztás ICE állapot:", pc.iceConnectionState));
-    }, 300);
+    shareWireDiag(call, "Host");
   });
   peer.on("error", err=>{
     console.log("Megosztás hiba:", err);
@@ -7223,11 +7238,13 @@ $("shareCopyBtn").onclick = ()=> copyText($("shareLinkInput").value, $("shareCop
   peer.on("open", ()=>{
     const call = peer.call(watchId, new MediaStream());
     if(!call){ if(msg) msg.textContent = "Nem sikerült csatlakozni a megosztáshoz."; return; }
+    shareWireDiag(call, "Néző");
     let gotStream = false;
     const stallTimer = setTimeout(()=>{
       if(!gotStream && msg) msg.textContent =
-        "A kapcsolat létrejött, de a kép nem érkezik meg (valószínűleg tűzfal/NAT " +
-        "akadályozza a közvetlen hálózati utat). Próbáld másik hálózaton, vagy frissítsd a lapot.";
+        "A kapcsolat létrejött, de a kép nem érkezik meg (valószínűleg tűzfal/NAT akadályozza " +
+        "a közvetlen hálózati utat). Nyomj F12-t, nézd meg a Console fület, és másold ide a " +
+        "\"Néző — ICE állapot\" / \"Néző — jelölt\" sorokat.";
     }, 12000);
     call.on("stream", remoteStream=>{
       gotStream = true;
