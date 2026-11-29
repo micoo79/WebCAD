@@ -304,6 +304,10 @@ render() → renderScene() → composite() → updateCogoUi()
   (beszúrási pont), az egér az **alján-középet** húzza: `e.rot = atan2(9,wpx/2) −
   atan2(sy−ay, sx−ax)` – a fogón megfogva nincs ugrás. A forgató-ikon glyphje a közös
   `drawRotArrow(cx,cy,r)` (körív + ÉRINTŐ-irányú nyílhegy); a zászló forgató-fogója is ezt használja.
+- **Megosztás** (v4.5, `shareState`/`startShare`/`stopShare`/`initShareViewer`):
+  élő, csak-nézhető link a `#cv` canvasról PeerJS/WebRTC-n (`?watch=<peerId>`
+  URL-paraméter → `body.shareWatch` → teljes UI elrejtve, csak egy `<video>`
+  overlay). Részletek: 10.5, v4.5 bejegyzés.
 
 ---
 
@@ -853,6 +857,27 @@ a ~3670-es sortól (pipa-hit, sraffClick, measClick, modPointClick sorrend);
   nem kerülnek sem a listába, sem a vágólapra/TXT-be. A „Teljes rajz" mód
   (`source==="all"`) viselkedése változatlan (minden nevesített alakzat számít).
   UI címke v4.4.
+- **v4.5**: **Megosztás – élő, csak-nézhető link a rajzterületről (WebRTC/PeerJS).**
+  Új `btnShareQat` gomb a `#qat` gyorselérésben → `dlgShare` dialógus. A
+  `cv.captureStream(12)` (12 fps) videó-stream-jét egy ingyenes, nyilvános
+  **PeerJS** közvetítő (signaling) szerveren keresztül kapja meg a néző –
+  `startShare()`/`stopShare()`, állapot: `shareState = {peer, stream, calls[]}`.
+  A link formátuma: `<URL>?watch=<peerId>`. Ha egy böngésző ezzel a paraméterrel
+  nyitja meg a fájlt, a `body.shareWatch` osztály (a `<body>` legelső inline
+  szkriptje állítja be, még a UI felépítése előtt) CSS-ben elrejti a teljes
+  alkalmazást, és csak a `#shareViewerOverlay` (egy `<video>`) látszik –
+  `initShareViewer()` ekkor `peer.call(watchId, new MediaStream())`-pel (üres,
+  csak-fogadó stream) csatlakozik, a host az `peer.on("call", call=>call.answer
+  (stream))`-mel válaszol. A néző **nem szerkeszthet**, csak néz; a host a
+  dialógus bezárása után is tovább oszt (csak a „Megosztás leállítása” gomb
+  állítja le). A PeerJS könyvtár (MIT licenc, v1.5.4) **be van ágyazva** a
+  `webcad.html`-be (nem CDN-ről töltődik) – így a program maga offline is
+  elindul, csak a tényleges megosztás/nézés igényel internetkapcsolatot
+  (a nyilvános PeerJS-brókerhez). Hiányzó/offline könyvtár vagy sikertelen
+  kapcsolat esetén magyar nyelvű, barátságos hibaüzenet (`shareFriendlyError`),
+  nem dob kivételt. **Ismert korlát**: a néző csak a canvas KÉPÉT (pixel-stream)
+  látja – nem tud önállóan zoomolni/pásztázni, pontosan azt látja, amit a host
+  épp a képernyőjén mutat. UI címke v4.5.
 - **Lite v1.0 → v1.1**: melléktermék létrehozva; FreeTR import/export a
   RAJZOLÁS panelre, Import/Export fülek törölve, FreeTR ikon keret nélkül.
 
