@@ -7197,6 +7197,18 @@ function startShare(){
     console.log("Megosztás hiba:", err);
     shareSetStatus("Hiba: " + shareFriendlyError(err));
   });
+  peer.on("disconnected", ()=>{
+    shareSetStatus("Megszakadt a kapcsolat a közvetítő szerverrel – újracsatlakozás…");
+    try{ peer.reconnect(); }catch(_){}
+  });
+  peer.on("close", ()=>{
+    if(shareState.peer!==peer) return;   // stopShare() már leállította, ez a lekésett close
+    shareState.peer=null; shareState.calls=[];
+    $("shareStartWrap").style.display = "";
+    $("shareActiveWrap").style.display = "none";
+    uiAlert("A megosztás megszakadt (a közvetítő-kapcsolat véglegesen lezárult). " +
+      "Az addig kiküldött link érvénytelen – indíts egy ÚJAT.","Megosztás");
+  });
 }
 function shareFriendlyError(err){
   const t = err && err.type;
